@@ -406,7 +406,7 @@ public partial class ExpeditionIcons
                 ImGui.SetClipboardText(report);
             }
 
-            ImGui.BeginChild("geodesic_comparison", new Vector2(0, 220), ImGuiChildFlags.Border, ImGuiWindowFlags.HorizontalScrollbar);
+            ImGui.BeginChild("geodesic_comparison", new Vector2(0, 220), ImGuiChildFlags.Borders, ImGuiWindowFlags.HorizontalScrollbar);
             ImGui.TextUnformatted(report);
             ImGui.EndChild();
         }

@@ -145,7 +145,7 @@ public partial class ExpeditionIcons
             ImGui.Text($"Appended to {_pathfindingReportPath}");
         }
 
-        ImGui.BeginChild("pathfinding_report", new Vector2(0, 400), ImGuiChildFlags.Border, ImGuiWindowFlags.HorizontalScrollbar);
+        ImGui.BeginChild("pathfinding_report", new Vector2(0, 400), ImGuiChildFlags.Borders, ImGuiWindowFlags.HorizontalScrollbar);
         ImGui.TextUnformatted(report);
         ImGui.EndChild();
     }

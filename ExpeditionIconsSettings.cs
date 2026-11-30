@@ -51,12 +51,13 @@ public class IconPickerDrawer
                 ImGui.PushStyleColor(ImGuiCol.Button, ImGui.GetColorU32(ImGuiCol.WindowBg));
             }
 
-            var btnClicked = ImGui.ImageButton($"btn{i}", _iconsImageId, System.Numerics.Vector2.One * Settings.IconPickerSize,
+            var btnClicked = ImGui.ImageButton($"btn{i}", new ImTextureRef { TexID = _iconsImageId }, System.Numerics.Vector2.One * Settings.IconPickerSize,
                 rect.TopLeft, rect.BottomRight, Vector4.Zero, tintColor);
             ImGui.PopStyleColor();
             if (btnClicked)
             {
                 icon = testIcon;
+                ImGui.End();
                 return true;
             }
 
@@ -87,7 +88,7 @@ public class IconPickerDrawer
         var uv1 = uv.BottomRight;
         ImGui.PushID(iconKey.ToString());
         var tintVector = (iconSettings.Tint ?? Color.White).ToImguiVec4();
-        var buttonClicked = ImGui.ImageButton("iconbtn", _iconsImageId, System.Numerics.Vector2.One * 15, uv0, uv1, Vector4.Zero, tintVector);
+        var buttonClicked = ImGui.ImageButton("iconbtn", new ImTextureRef { TexID = _iconsImageId }, System.Numerics.Vector2.One * 15, uv0, uv1, Vector4.Zero, tintVector);
         ImGui.SameLine();
         if (ImGui.ColorEdit4("Tint", ref tintVector,
                 ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.NoInputs |
