@@ -1949,9 +1949,13 @@ public partial class ExpeditionIcons : BaseSettingsPlugin<ExpeditionIconsSetting
 
     private void ShowSearchWindow(PathPlanner.DetailedLootScore score)
     {
-        if (Settings.PlannerSettings.ShowScoreHistory &&
-            (Settings.PlannerSettings.IsSearchRunning || Settings.PlannerSettings.ShowScoreHistoryAfterSearchEnds) &&
-            ImGui.Begin("Expedition planning result"))
+        if (!Settings.PlannerSettings.ShowScoreHistory ||
+            !Settings.PlannerSettings.IsSearchRunning && !Settings.PlannerSettings.ShowScoreHistoryAfterSearchEnds)
+        {
+            return;
+        }
+
+        if (ImGui.Begin("Expedition planning result"))
         {
             if (ImGui.TreeNode("Detailed view"))
             {
@@ -2099,13 +2103,17 @@ public partial class ExpeditionIcons : BaseSettingsPlugin<ExpeditionIconsSetting
                     _editedPath = null;
                     _editedPathEval = null;
                 }
+
+                ImGui.TreePop();
             }
 
             ImGui.PlotLines("Score over time", ref CollectionsMarshal.AsSpan(_scoreHistory)[0],
                 _scoreHistory.Count, 0, "", 0, _scoreHistory.Max(),
                 new Vector2(0, ImGui.GetContentRegionAvail().Y));
-            ImGui.End();
         }
+
+        //Outside the if: End has to be called even when Begin reports the window as collapsed.
+        ImGui.End();
     }
 
     private static Vector4 GetCompareColor(double @new, double old)
