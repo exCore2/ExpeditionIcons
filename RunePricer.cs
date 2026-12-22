@@ -2,12 +2,14 @@
 using System.Collections.Generic;
 using System.Linq;
 using ExileCore2;
+using ExileCore2.PoEMemory;
 using ExileCore2.PoEMemory.Components;
 using ExileCore2.PoEMemory.Elements;
 using ExileCore2.PoEMemory.FilesInMemory;
 using ExileCore2.PoEMemory.Models;
 using ExileCore2.PoEMemory.MemoryObjects;
 using ExileCore2.Shared.Cache;
+using ExileCore2.Shared.Enums;
 
 namespace ExpeditionIcons;
 
@@ -34,6 +36,9 @@ public class RunePricer
 {
     public const string EncounterMetadataPrefix = "Metadata/MiscellaneousObjects/Expedition2/Expedition2Encounter";
 
+    //Hash of the entity component holding the encounter's rune data, same one Expedition2Good reads.
+    private const ushort EncounterDataComponentHash = 0x87B2;
+
     private static readonly (double Value, bool Overridden) NoPrice = (0, false);
 
     private readonly GameController _gameController;
@@ -48,8 +53,8 @@ public class RunePricer
     private DateTime _nextUpdate = DateTime.MinValue;
 
     // Sticky: only ever overwritten when a real value resolves, never downgraded back to unknown.
-    // An encounter resolves only while its label is up, so without this every encounter you walked
-    // past would drop out of the environment the moment its label stopped being rendered.
+    // An encounter resolves only while its entity is loaded, so without this every encounter you
+    // walked past would drop out of the environment the moment it left range.
     private readonly Dictionary<uint, RuneValueInfo> _valuesByEntityId = new();
 
     // Also sticky. An encounter never goes back to untriggered within a zone, and its label can
@@ -166,8 +171,8 @@ public class RunePricer
 
         _nextUpdate = DateTime.UtcNow.AddMilliseconds(250);
 
-        var labels = _labels.Value;
-        if (labels is not { Count: > 0 })
+        var encounters = GetReadableEncounters();
+        if (encounters.Count == 0)
         {
             return;
         }
@@ -181,14 +186,8 @@ public class RunePricer
         var areaLevel = _gameController.IngameState.Data.CurrentAreaLevel;
         var runesWeights = _gameController.Files.Expedition2RunesWeights.EntriesList;
 
-        foreach (var (log, label) in labels)
+        foreach (var (entity, data) in encounters)
         {
-            var entity = log.ItemOnGround;
-            if (entity == null)
-            {
-                continue;
-            }
-
             if (IsEntityTriggered(entity))
             {
                 _triggered.Add(entity.Id);
@@ -200,7 +199,7 @@ public class RunePricer
             //Locked means rerolled, or already set off: once the fight starts the choice is made, and
             //this is what keeps the price on screen after the eligible list stops resolving.
             var locked = IsEntityRerolled(entity) || IsEntityTriggered(entity);
-            var lockedRecipe = locked ? label.Data?.SelectedRecipe : null;
+            var lockedRecipe = locked ? data.SelectedRecipe : null;
             List<RuneRecipeEntry> recipes;
             if (lockedRecipe != null)
             {
@@ -211,7 +210,7 @@ public class RunePricer
             {
                 //Rerolled with no readable selection falls back to the normal list, which will read
                 //as the best case rather than the true one.
-                recipes = ResolveRecipes(label, areaLevel, allRecipes, runesWeights);
+                recipes = ResolveRecipes(data, areaLevel, allRecipes, runesWeights);
             }
 
             if (recipes.Count == 0)
@@ -221,9 +220,45 @@ public class RunePricer
             }
 
             //PassedOnRunePositions are 0-based slot indices, matching FixedRunePosition.
-            _valuesByEntityId[entity.Id] = new RuneValueInfo(recipes, label.RuneCount,
-                label.Data.PassedOnRunePositions ?? [], label.FixedRune, label.FixedRunePosition);
+            _valuesByEntityId[entity.Id] = new RuneValueInfo(recipes, data.RuneCount,
+                data.PassedOnRunePositions ?? [], data.FixedRune, data.FixedRunePosition);
         }
+    }
+
+    /// <summary>
+    /// Every encounter whose rune data can be read right now. Labels only exist for encounters on
+    /// screen, so the rest are read off the entity itself - otherwise the planner would know nothing
+    /// about a runestone until you had walked up to it.
+    /// </summary>
+    private List<(Entity Entity, Expedition2EncounterData Data)> GetReadableEncounters()
+    {
+        var result = new List<(Entity, Expedition2EncounterData)>();
+        var seen = new HashSet<uint>();
+        foreach (var (log, label) in _labels.Value ?? [])
+        {
+            if (log.ItemOnGround is { } entity && label.Data is { } data && seen.Add(entity.Id))
+            {
+                result.Add((entity, data));
+            }
+        }
+
+        foreach (var entity in _gameController.EntityListWrapper.ValidEntitiesByType[EntityType.IngameIcon])
+        {
+            if (entity?.Metadata?.StartsWith(EncounterMetadataPrefix, StringComparison.Ordinal) != true ||
+                seen.Contains(entity.Id))
+            {
+                continue;
+            }
+
+            if (entity.HashComponents?.GetValueOrDefault(EncounterDataComponentHash) is not 0 and { } address &&
+                RemoteMemoryObject.GetObjectStatic<Expedition2EncounterData>(address) is { } data)
+            {
+                seen.Add(entity.Id);
+                result.Add((entity, data));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -231,23 +266,23 @@ public class RunePricer
     /// Transcribed from Expedition2Good.Render - each clause is load-bearing.
     /// </summary>
     private List<RuneRecipeEntry> ResolveRecipes(
-        Expedition2EncounterLabel label,
+        Expedition2EncounterData data,
         int areaLevel,
         ILookup<int, Expedition2Recipe> allRecipes,
         List<Expedition2RunesWeight> runesWeights)
     {
         var allowedRuneCounts = runesWeights
-            .Where(x => x.RuneSlot - 1 == label.FixedRunePosition)
-            .Where(x => x.Rune?.Equals(label?.FixedRune) == true)
+            .Where(x => x.RuneSlot - 1 == data.FixedRunePosition)
+            .Where(x => x.Rune?.Equals(data.FixedRune) == true)
             .Where(x => x.Level <= areaLevel)
             .Select(x => x.SlotCount)
             .ToHashSet();
 
-        return allRecipes.Where(x => x.Key <= label.RuneCount)
+        return allRecipes.Where(x => x.Key <= data.RuneCount)
             .SelectMany(x => x)
             .Where(x => allowedRuneCounts.Contains(x.RuneCountRequired))
             .Where(x => x.MinLevelReq <= areaLevel && x.MaxLevelReq >= areaLevel)
-            .Where(x => x.Runes.ElementAtOrDefault(label.FixedRunePosition)?.Equals(label.FixedRune) == true)
+            .Where(x => x.Runes.ElementAtOrDefault(data.FixedRunePosition)?.Equals(data.FixedRune) == true)
             .Select(x =>
             {
                 var (value, overridden) = GetPriceOrDefault(x);
